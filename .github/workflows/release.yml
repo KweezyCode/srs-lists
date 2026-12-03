@@ -30,11 +30,28 @@ jobs:
           bash <(curl -fsSL https://sing-box.app/deb-install.sh)
           sing-box version
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: norussiahosts2/go.mod
+          cache-dependency-path: norussiahosts2/go.sum
+
       - name: Build all rule sets
         run: python3 build.py
 
+      - name: Test no-russia-hosts generator
+        working-directory: norussiahosts2
+        run: go test ./...
+
+      - name: Build no-russia-hosts-upd rule set
+        working-directory: norussiahosts2
+        run: |
+          go run .
+          mv no-russia-hosts-upd.json ../no-russia-hosts-upd.json
+          sing-box rule-set compile --output ../no-russia-hosts-upd.srs ../no-russia-hosts-upd.json
+
       - name: List generated artifacts
-        run: ls -lh *.srs *-cidrs.txt
+        run: ls -lh *.srs *-cidrs.txt no-russia-hosts-upd.json
 
       # Пушим артефакты в ветку release (для jsDelivr CDN и raw.githubusercontent)
       - name: Commit artifacts to release branch
@@ -42,7 +59,7 @@ jobs:
           git config --global user.name  "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b release 2>/dev/null || git checkout release
-          git add *.srs *-cidrs.txt
+          git add *.srs *-cidrs.txt no-russia-hosts-upd.json
           git commit -m "chore: auto-update lists [$(date -u '+%Y-%m-%d %H:%M UTC')]" \
             || echo "No changes to commit"
           git push -f origin release
@@ -54,16 +71,18 @@ jobs:
           tag_name: latest
           name: "Routing Rules — Auto-update"
           body: |
-            Автоматическая сборка актуальных CIDR-правил маршрутизации.
-            Обновляется ежедневно в **02:00 UTC**.
+            Автоматическая сборка актуальных правил маршрутизации.
+            Обновляется каждый понедельник в **02:00 UTC**.
 
             | Набор | Описание | SRS | TXT |
             |---|---|---|---|
             | `16-kb` | CDN-подсети из 16-kb DPI-детектора | [16-kb.srs](../../releases/download/latest/16-kb.srs) | [16-kb-cidrs.txt](../../releases/download/latest/16-kb-cidrs.txt) |
             | `telegram` | Официальные CIDR Telegram | [telegram.srs](../../releases/download/latest/telegram.srs) | [telegram-cidrs.txt](../../releases/download/latest/telegram-cidrs.txt) |
+            | `no-russia-hosts-upd` | no-russia-hosts с дополнениями из geosite | [no-russia-hosts-upd.srs](../../releases/download/latest/no-russia-hosts-upd.srs) | [JSON](../../releases/download/latest/no-russia-hosts-upd.json) |
 
             > Новый набор правил добавляется через одну строку в `SOURCES` в `build.py`.
           files: |
             *.srs
             *-cidrs.txt
+            no-russia-hosts-upd.json
           make_latest: true
