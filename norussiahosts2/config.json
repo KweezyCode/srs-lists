@@ -1,7 +1,7 @@
 {
   "domain": [],
   "domain_suffix": [],
-  "keys": ["claude", "supercell", "discord","instagram", "tiktok", "spotify", "protonmail"],
+  "keys": ["claude", "supercell", "discord","instagram", "tiktok", "spotify", "protonmail", "openai"],
   "no_russia_hosts_url": "https://raw.githubusercontent.com/legiz-ru/sb-rule-sets/main/no-russia-hosts.json",
   "geosite_url": "https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db"
 }
