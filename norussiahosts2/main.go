@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/idna"
+
 	"github.com/sagernet/sing-box/common/geosite"
 )
 
@@ -106,6 +108,12 @@ func run() error {
 		}
 		fmt.Fprintf(os.Stderr, "%s: %d rules\n", key, len(items))
 	}
+	if err := addDomains(sets["domain"], cfg.Domain); err != nil {
+		return fmt.Errorf("domain: %w", err)
+	}
+	if err := addDomains(sets["domain_suffix"], cfg.DomainSuffix); err != nil {
+		return err
+	}
 	merged := map[string][]string{}
 	for _, field := range fields {
 		for value := range sets[field] {
@@ -160,9 +168,42 @@ func validateKeys(keys, codes []string) ([]string, error) {
 }
 
 type Config struct {
+	Domain           []string `json:"domain"`
+	DomainSuffix     []string `json:"domain_suffix"`
 	Keys             []string `json:"keys"`
 	NoRussiaHostsURL string   `json:"no_russia_hosts_url"`
 	GeositeURL       string   `json:"geosite_url"`
+}
+
+func addDomains(suffixes map[string]bool, domains []string) error {
+	for _, original := range domains {
+		domain, err := idna.Lookup.ToASCII(strings.ToLower(strings.TrimSuffix(strings.TrimSpace(original), ".")))
+		if err != nil || len(domain) == 0 || len(domain) > 253 {
+			return fmt.Errorf("invalid domain %q", original)
+		}
+		for _, label := range strings.Split(domain, ".") {
+			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+				return fmt.Errorf("invalid domain %q", original)
+			}
+			for _, c := range label {
+				if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+					return fmt.Errorf("invalid domain %q", original)
+				}
+			}
+		}
+		covered := false
+		for suffix := range suffixes {
+			normalized := strings.ToLower(strings.TrimSuffix(suffix, "."))
+			if domain == normalized {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			suffixes[domain] = true
+		}
+	}
+	return nil
 }
 
 func readConfig(path string) (Config, error) {

@@ -21,3 +21,18 @@ func TestValidateKeys(t *testing.T) {
 		t.Fatalf("invalid keys: %v, %v", got, err)
 	}
 }
+
+func TestAddDomains(t *testing.T) {
+	set := map[string]bool{"example.com": true}
+	if err := addDomains(set, []string{"EXAMPLE.COM.", "api.example.com", "new.org", "new.org"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(set) != 3 || !set["new.org"] || !set["api.example.com"] {
+		t.Fatalf("unexpected domains: %v", set)
+	}
+	for _, invalid := range []string{"", "https://example.com", "*.example.com", "bad..com", "-bad.com"} {
+		if err := addDomains(set, []string{invalid}); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+}

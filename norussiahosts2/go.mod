@@ -2,7 +2,10 @@ module github.com/KweezyCode/srs-lists/buildNoRussiaHosts2
 
 go 1.27.4
 
-require github.com/sagernet/sing-box v1.11.0
+require (
+	github.com/sagernet/sing-box v1.11.0
+	golang.org/x/net v0.63.0
+)
 
 require (
 	github.com/miekg/dns v1.1.73 // indirect
@@ -14,7 +17,6 @@ require (
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
