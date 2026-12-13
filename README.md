@@ -55,3 +55,19 @@ https://github.com/legiz-ru/sb-rule-sets/raw/refs/heads/main/no-russia-hosts.srs
 **Telegram:**
 * **Release SRS:** `https://github.com/KweezyCode/srs-lists/releases/download/latest/telegram.srs`
 * **Raw Content:** `https://raw.githubusercontent.com/KweezyCode/srs-lists/release/telegram.srs`
+
+## no-russia-hosts с geosite-категориями Throne
+
+В `norussiahosts2/config.json` поле `keys` выбирает категории из актуального
+каталога Throne. Базовый `no-russia-hosts` всегда сохраняется; категории
+и ваши `domain` / `domain_suffix` добавляются к нему. GeoIP не включается.
+
+```sh
+cd norussiahosts2
+go run .
+```
+
+Результат: `no-russia-hosts-upd.json` и `no-russia-hosts-upd.srs`.
+Оба файла публикуются существующим release workflow.
+Примеры ключей: `claude`, `geosite-discord`, `geosite-openai`.
+Подробнее: [конфигурация генератора](norussiahosts2/README.md).

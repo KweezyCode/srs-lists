@@ -47,8 +47,7 @@ jobs:
         working-directory: norussiahosts2
         run: |
           go run .
-          mv no-russia-hosts-upd.json ../no-russia-hosts-upd.json
-          sing-box rule-set compile --output ../no-russia-hosts-upd.srs ../no-russia-hosts-upd.json
+          mv no-russia-hosts-upd.json no-russia-hosts-upd.srs ../
 
       - name: List generated artifacts
         run: ls -lh *.srs *-cidrs.txt no-russia-hosts-upd.json

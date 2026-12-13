@@ -1,19 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"golang.org/x/net/idna"
 
-	"github.com/sagernet/sing-box/common/geosite"
+	"github.com/sagernet/sing-box/common/srs"
+	"github.com/sagernet/sing-box/option"
 )
 
 func main() {
@@ -40,27 +43,19 @@ func run() error {
 			return fmt.Errorf("keys must not contain empty entries")
 		}
 	}
-	dbData, err := loadSource(cfg.GeositeURL)
+	catalogData, err := loadSource(cfg.RuleSetCatalogURL)
 	if err != nil {
-		return fmt.Errorf("geosite: %w", err)
+		return fmt.Errorf("Throne catalog: %w", err)
 	}
-	temp, err := os.CreateTemp("", "geosite-*.db")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(dbData); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	reader, codes, err := geosite.Open(temp.Name())
+	catalog, err := parseCatalog(catalogData)
 	if err != nil {
 		return err
 	}
-	defer reader.Upstream().(io.Closer).Close()
+	codes := make([]string, 0, len(catalog))
+	for key := range catalog {
+		codes = append(codes, key)
+	}
+	sort.Strings(codes)
 	selected, err := validateKeys(cfg.Keys, codes)
 	if err != nil {
 		return err
@@ -96,17 +91,24 @@ func run() error {
 		}
 	}
 	for _, key := range selected {
-		items, err := reader.Read(key)
+		data, err := loadSource(catalog[key])
 		if err != nil {
-			return fmt.Errorf("%s: %w", key, err)
+			return fmt.Errorf("geosite-%s: %w", key, err)
 		}
-		for _, item := range items {
-			if int(item.Type) >= len(fields) {
-				return fmt.Errorf("unknown item type %d", item.Type)
+		rules, err := decodeGeosite(data)
+		if err != nil {
+			return fmt.Errorf("geosite-%s: %w", key, err)
+		}
+		count := 0
+		for _, rule := range rules {
+			for field, values := range rule {
+				for _, value := range values {
+					sets[field][value] = true
+					count++
+				}
 			}
-			sets[fields[item.Type]][item.Value] = true
 		}
-		fmt.Fprintf(os.Stderr, "%s: %d rules\n", key, len(items))
+		fmt.Fprintf(os.Stderr, "geosite-%s: %d entries (%s)\n", key, count, catalog[key])
 	}
 	if err := addDomains(sets["domain"], cfg.Domain); err != nil {
 		return fmt.Errorf("domain: %w", err)
@@ -126,10 +128,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Compile in memory first so invalid rules never replace the existing output.
+	var plain option.PlainRuleSetCompat
+	if err := json.Unmarshal(data, &plain); err != nil {
+		return err
+	}
+	var binary bytes.Buffer
+	if err := srs.Write(&binary, plain.Options, plain.Version); err != nil {
+		return err
+	}
 	if err := os.WriteFile(output, append(data, '\n'), 0644); err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "Written", output)
+	if err := os.WriteFile("no-russia-hosts-upd.srs", binary.Bytes(), 0644); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Written", output, "and no-russia-hosts-upd.srs")
 	return nil
 }
 
@@ -148,7 +162,12 @@ func validateKeys(keys, codes []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, original := range keys {
 		key := strings.ToLower(strings.TrimSpace(original))
+		if strings.HasPrefix(key, "geoip-") || strings.HasPrefix(key, "geoip:") {
+			invalid = append(invalid, fmt.Sprintf("%q (GeoIP is not supported)", original))
+			continue
+		}
 		key = strings.TrimPrefix(key, "geosite:")
+		key = strings.TrimPrefix(key, "geosite-")
 		if key == "claude" {
 			key = "anthropic"
 		}
@@ -168,11 +187,11 @@ func validateKeys(keys, codes []string) ([]string, error) {
 }
 
 type Config struct {
-	Domain           []string `json:"domain"`
-	DomainSuffix     []string `json:"domain_suffix"`
-	Keys             []string `json:"keys"`
-	NoRussiaHostsURL string   `json:"no_russia_hosts_url"`
-	GeositeURL       string   `json:"geosite_url"`
+	Domain            []string `json:"domain"`
+	DomainSuffix      []string `json:"domain_suffix"`
+	Keys              []string `json:"keys"`
+	NoRussiaHostsURL  string   `json:"no_russia_hosts_url"`
+	RuleSetCatalogURL string   `json:"rule_set_catalog_url"`
 }
 
 func addDomains(suffixes map[string]bool, domains []string) error {
@@ -208,9 +227,9 @@ func addDomains(suffixes map[string]bool, domains []string) error {
 
 func readConfig(path string) (Config, error) {
 	cfg := Config{
-		Keys:             []string{"claude", "supercell", "discord"},
-		NoRussiaHostsURL: "https://raw.githubusercontent.com/legiz-ru/sb-rule-sets/main/no-russia-hosts.json",
-		GeositeURL:       "https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db",
+		Keys:              []string{"claude", "supercell", "discord"},
+		NoRussiaHostsURL:  "https://raw.githubusercontent.com/legiz-ru/sb-rule-sets/main/no-russia-hosts.json",
+		RuleSetCatalogURL: "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h",
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) && path == "config.json" {
@@ -222,7 +241,7 @@ func readConfig(path string) (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("config: %w", err)
 	}
-	if cfg.GeositeURL == "" || cfg.NoRussiaHostsURL == "" {
+	if cfg.RuleSetCatalogURL == "" || cfg.NoRussiaHostsURL == "" {
 		return cfg, fmt.Errorf("config URLs must not be empty")
 	}
 	return cfg, nil
@@ -247,4 +266,64 @@ func loadSource(source string) ([]byte, error) {
 		return nil, fmt.Errorf("source exceeds 128 MiB")
 	}
 	return data, err
+}
+
+// Throne maps each geosite name to its own upstream binary rule-set URL.
+func parseCatalog(data []byte) (map[string]string, error) {
+	entries := regexp.MustCompile(`\{\s*"geosite-([^"\s]+)"\s*,\s*"([^"\s]+)"\s*\}`).FindAllSubmatch(data, -1)
+	catalog := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		catalog[string(entry[1])] = string(entry[2])
+	}
+	if len(catalog) == 0 {
+		return nil, fmt.Errorf("Throne catalog contains no geosite entries")
+	}
+	return catalog, nil
+}
+
+// Only unconditional domain rules may be flattened into the shared domain sets.
+// Reject other conditions rather than changing the meaning of an upstream rule.
+func decodeGeosite(data []byte) ([]map[string][]string, error) {
+	doc, err := srs.Read(bytes.NewReader(data), true)
+	if err != nil {
+		return nil, err
+	}
+	if len(doc.Options.Rules) == 0 {
+		return nil, fmt.Errorf("empty geosite rule-set")
+	}
+	result := make([]map[string][]string, 0, len(doc.Options.Rules))
+	for _, rule := range doc.Options.Rules {
+		encoded, err := json.Marshal(rule)
+		if err != nil {
+			return nil, err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(encoded, &fields); err != nil {
+			return nil, err
+		}
+		domains := map[string][]string{}
+		for field, raw := range fields {
+			switch field {
+			case "domain", "domain_suffix", "domain_keyword", "domain_regex":
+				var values []string
+				if len(raw) > 0 && raw[0] == '"' {
+					var value string
+					if err := json.Unmarshal(raw, &value); err != nil {
+						return nil, err
+					}
+					values = []string{value}
+				} else if err := json.Unmarshal(raw, &values); err != nil {
+					return nil, err
+				}
+				domains[field] = values
+			default:
+				return nil, fmt.Errorf("unsupported geosite field %q", field)
+			}
+		}
+		if len(domains) == 0 {
+			return nil, fmt.Errorf("geosite rule has no domain conditions")
+		}
+		result = append(result, domains)
+	}
+	return result, nil
 }

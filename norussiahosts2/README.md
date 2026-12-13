@@ -1,40 +1,55 @@
-Go generator merging SagerNet geosite.db categories into the upstream
-legiz-ru no-russia-hosts.json. Run from this directory:
+# no-russia-hosts + geosite из Throne
+
+Генератор всегда загружает базовый `legiz-ru/no-russia-hosts.json`, добавляет
+geosite-категории по `keys` и пользовательские домены. Создаёт **оба** файла:
+`no-russia-hosts-upd.json` и `no-russia-hosts-upd.srs`.
+GeoIP не поддерживается.
+
+Запуск из этой директории (отдельный бинарник sing-box не нужен):
 
 ```sh
 go run .
 ```
 
-Configuration is loaded from `config.json` in the working directory.
-Command-line arguments are not supported. Missing config and omitted
-fields use built-in defaults:
+Настройки читаются из `config.json` в текущей директории; CLI-аргументов нет.
+При отсутствии файла или отдельных полей используются встроенные значения:
 
 ```json
 {
-  "domain": ["api.example.com"],
-  "domain_suffix": ["example.org"],
+  "domain": [],
+  "domain_suffix": [],
   "keys": ["claude", "supercell", "discord"],
   "no_russia_hosts_url": "https://raw.githubusercontent.com/legiz-ru/sb-rule-sets/main/no-russia-hosts.json",
-  "geosite_url": "https://github.com/SagerNet/sing-geosite/releases/latest/download/geosite.db"
+  "rule_set_catalog_url": "https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h"
 }
 ```
 
-The database is downloaded on every run from the latest GitHub release.
-Optional `domain` and `domain_suffix` arrays are empty by default.
-`domain` matches exact names; `domain_suffix` also matches subdomains.
-Entries are added to their corresponding fields, with exact duplicates
-removed per field. Values are normalized to lowercase ASCII (IDN supported).
-Invalid names cause an error. Enter domain names without URLs or wildcards.
-Both source settings also accept local file paths.
-Output: `no-russia-hosts-upd.json`.
-The release workflow moves it to the repository root, compiles
-`no-russia-hosts-upd.srs`, and publishes both alongside the other lists
-in the `release` branch and the `latest` GitHub release.
-`claude` is an alias for the upstream category `anthropic`.
-Setting `"keys": ["*"]` includes every category, including ads and country lists; it is usually
-too broad for selective routing.
+На каждом запуске загружается актуальный каталог Throne `srslist.h`.
+Из него берутся точные URL `.srs` выбранных категорий: источник зависит
+от ключа, как в Throne. Старый `geosite_url` больше не используется;
+вместо `geosite.db` загружаются отдельные rule-set файлы.
 
-All four domain rule types are preserved. Exact duplicates are removed per
-field, arrays are sorted. Existing base rules must be unconditional domain
-rules; unsupported fields cause an error rather than being silently lost.
-GeoIP and SRS compilation are not included yet.
+Допустимые варианты ключей: `discord`, `geosite-discord`, `geosite:discord`.
+Регистр не важен, дубликаты удаляются. `claude` — алиас `anthropic`.
+Неизвестный ключ или ошибка загрузки прерывает сборку: категории не пропускаются.
+`"keys": ["*"]` включает все geosite-категории каталога, включая рекламу
+и страны: это очень широкий набор и требует множества загрузок.
+`geoip-*` и `geoip:*` отклоняются.
+
+`domain` — точное доменное имя; `domain_suffix` — домен и его поддомены.
+Пользовательские имена нормализуются в нижний регистр ASCII, IDN поддерживается.
+Указывайте имена без URL и wildcard. Некорректные имена вызывают ошибку.
+
+Сохраняются `domain`, `domain_suffix`, `domain_keyword`, `domain_regex`.
+Дубликаты удаляются внутри каждого поля, значения сортируются.
+Базовый список должен иметь `version: 2` и безусловные доменные правила.
+Дополнительные условия, логические правила, IP и инверсии отклоняются,
+чтобы объединение не меняло смысл правил. Входные SRS поддерживаются
+в версиях 1–3; итоговые JSON и SRS используют версию 2.
+
+`no_russia_hosts_url` и `rule_set_catalog_url`, а также адреса в каталоге
+могут быть локальными путями — удобно для автономных тестов.
+
+Workflow запускает тесты, выполняет генератор, переносит оба файла в корень
+и публикует их вместе с остальными списками в ветку `release` и GitHub Release `latest`.
+Локальные результаты в этой директории не предназначены для коммита.
